@@ -688,6 +688,21 @@ pub const WindowsTty = struct {
     pub const PINPUT_RECORD = *INPUT_RECORD;
 
     pub extern "kernel32" fn ReadConsoleInputW(hConsoleInput: windows.HANDLE, lpBuffer: PINPUT_RECORD, nLength: windows.DWORD, lpNumberOfEventsRead: *windows.DWORD) callconv(.winapi) windows.BOOL;
+
+    /// Get the window size from the kernel
+    pub fn getWinsize(this: @This()) !Winsize {
+        var csbi: windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
+        if (windows.kernel32.GetConsoleScreenBufferInfo(this.stdout, &csbi) == windows.TRUE) {
+            return Winsize{
+                .cols = @intCast(csbi.srWindow.Right - csbi.srWindow.Left + 1),
+                .rows = @intCast(csbi.srWindow.Bottom - csbi.srWindow.Top + 1),
+                .x_pixel = 0,
+                .y_pixel = 0,
+            };
+        } else {
+            return error.GetConsoleScreenBufferInfoError;
+        }
+    }
 };
 
 pub const TestTty = struct {

@@ -30,42 +30,6 @@ pub fn build(b: *std.Build) void {
     vaxis_mod.addImport("zigimg", zigimg_dep.module("zigimg"));
     vaxis_mod.addImport("uucode", uucode_dep.module("uucode"));
 
-    // Examples
-    const Example = enum {
-        cli,
-        counter,
-        fuzzy,
-        image,
-        main,
-        scroll,
-        split_view,
-        table,
-        text_input,
-        text_view,
-        list_view,
-        vaxis,
-        view,
-        vt,
-    };
-    const example_option = b.option(Example, "example", "Example to run (default: text_input)") orelse .text_input;
-    const example_step = b.step("example", "Run example");
-    const example = b.addExecutable(.{
-        .name = "example",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path(
-                b.fmt("examples/{s}.zig", .{@tagName(example_option)}),
-            ),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "vaxis", .module = vaxis_mod },
-            },
-        }),
-    });
-
-    const example_run = b.addRunArtifact(example);
-    example_step.dependOn(&example_run.step);
-
     // Benchmarks
     const bench_step = b.step("bench", "Run benchmarks");
     const bench = b.addExecutable(.{

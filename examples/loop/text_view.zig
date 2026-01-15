@@ -18,15 +18,18 @@ pub fn main() !void {
         }
     }
 
+    // tty
     var buffer: [1024]u8 = undefined;
     var tty = try vaxis.tty.PosixTty.init(&buffer);
     defer tty.deinit();
     try tty.makeRaw();
 
+    // setup screen
     const alloc = gpa.allocator();
-    var vx = try vaxis.init(alloc, .{});
+    var vx = try vaxis.Vaxis.init(alloc, .{});
     defer vx.deinit(alloc, tty.writer());
 
+    // event queue
     var loop: vaxis.Loop(Event) = .{
         .vaxis = &vx,
         .tty = &tty,
@@ -34,12 +37,17 @@ pub fn main() !void {
     try loop.init();
     try loop.start();
     defer loop.stop();
+
     try vx.enterAltScreen(tty.writer());
     try vx.queryTerminal(tty.writer(), 20 * std.time.ns_per_s);
+
     var text_view = TextView{};
     var text_view_buffer = TextView.Buffer{};
     defer text_view_buffer.deinit(alloc);
-    try text_view_buffer.append(alloc, .{ .bytes = "Press Enter to add a line, Up/Down to scroll, 'c' to close." });
+    try text_view_buffer.append(
+        alloc,
+        .{ .bytes = "Press Enter to add a line, Up/Down to scroll, 'c' to close." },
+    );
 
     var counter: i32 = 0;
     var lineBuf: [128]u8 = undefined;
@@ -59,9 +67,27 @@ pub fn main() !void {
             },
             .winsize => |ws| try vx.resize(alloc, tty.writer(), ws),
         }
+
+        // render
         const win = vx.window();
         win.clear();
-        text_view.draw(win, text_view_buffer);
+
+        // split
+        const y = @divTrunc(win.height, 2);
+        {
+            const win_top = win.child(.{
+                .height = win.height - y,
+            });
+            text_view.draw(win_top, text_view_buffer);
+        }
+        {
+            const win_bottom = win.child(.{
+                .y_off = y,
+                .border = .{ .where = .all },
+            });
+            _ = win_bottom.printSegment(.{ .text = "hello!" }, .{});
+        }
+
         try vx.render(tty.writer());
         try tty.writer().flush();
     }

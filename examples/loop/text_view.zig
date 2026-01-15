@@ -11,7 +11,6 @@ const Event = union(enum) {
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-
     defer {
         const deinit_status = gpa.deinit();
         if (deinit_status == .leak) {
@@ -19,12 +18,15 @@ pub fn main() !void {
         }
     }
 
-    const alloc = gpa.allocator();
     var buffer: [1024]u8 = undefined;
-    var tty = try vaxis.Tty.init(&buffer);
+    var tty = try vaxis.tty.PosixTty.init(&buffer);
     defer tty.deinit();
+    try tty.makeRaw();
+
+    const alloc = gpa.allocator();
     var vx = try vaxis.init(alloc, .{});
     defer vx.deinit(alloc, tty.writer());
+
     var loop: vaxis.Loop(Event) = .{
         .vaxis = &vx,
         .tty = &tty,

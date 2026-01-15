@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-pub const tty = @import("tty.zig");
+pub const tty = @import("tty/tty.zig");
 
 pub const Vaxis = @import("Vaxis.zig");
 

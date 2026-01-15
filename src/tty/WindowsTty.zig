@@ -2,8 +2,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const vaxis = @import("../main.zig");
 
-stdin: std.windows.HANDLE,
-stdout: std.windows.HANDLE,
+stdin: std.os.windows.HANDLE,
+stdout: std.os.windows.HANDLE,
 
 initial_codepage: c_uint,
 initial_input_mode: CONSOLE_MODE_INPUT,
@@ -41,17 +41,15 @@ pub fn init(buffer: []u8) !@This() {
     const stdout: std.fs.File = .stdout();
 
     // get initial modes
-    const initial_output_codepage = std.windows.kernel32.GetConsoleOutputCP();
+    const initial_output_codepage = std.os.windows.kernel32.GetConsoleOutputCP();
     const initial_input_mode = try getConsoleMode(CONSOLE_MODE_INPUT, stdin.handle);
     const initial_output_mode = try getConsoleMode(CONSOLE_MODE_OUTPUT, stdout.handle);
 
     // set new modes
-    try setConsoleMode(stdin.handle, input_raw_mode);
-    try setConsoleMode(stdout.handle, output_raw_mode);
-    if (std.windows.kernel32.SetConsoleOutputCP(utf8_codepage) == 0)
-        return std.windows.unexpectedError(std.windows.kernel32.GetLastError());
+    if (std.os.windows.kernel32.SetConsoleOutputCP(utf8_codepage) == 0)
+        return std.os.windows.unexpectedError(std.os.windows.kernel32.GetLastError());
 
-    const self: @This() = .{
+    const this: @This() = .{
         .stdin = stdin.handle,
         .stdout = stdout.handle,
         .initial_codepage = initial_output_codepage,
@@ -61,17 +59,22 @@ pub fn init(buffer: []u8) !@This() {
     };
 
     // save a copy of this tty as the global_tty for panic handling
-    // global_tty = self;
+    // global_tty = this;
 
-    return self;
+    return this;
 }
 
-pub fn deinit(self: @This()) void {
-    _ = std.windows.kernel32.SetConsoleOutputCP(self.initial_codepage);
-    setConsoleMode(self.stdin, self.initial_input_mode) catch {};
-    setConsoleMode(self.stdout, self.initial_output_mode) catch {};
-    std.windows.CloseHandle(self.stdin);
-    std.windows.CloseHandle(self.stdout);
+pub fn deinit(this: @This()) void {
+    _ = std.os.windows.kernel32.SetConsoleOutputCP(this.initial_codepage);
+    setConsoleMode(this.stdin, this.initial_input_mode) catch {};
+    setConsoleMode(this.stdout, this.initial_output_mode) catch {};
+    std.os.windows.CloseHandle(this.stdin);
+    std.os.windows.CloseHandle(this.stdout);
+}
+
+pub fn makeRaw(this: @This()) !void {
+    try setConsoleMode(this.stdin, input_raw_mode);
+    try setConsoleMode(this.stdout, output_raw_mode);
 }
 
 pub const CONSOLE_MODE_INPUT = packed struct(u32) {
@@ -96,40 +99,40 @@ pub const CONSOLE_MODE_OUTPUT = packed struct(u32) {
     _: u27 = 0,
 };
 
-pub fn getConsoleMode(comptime T: type, handle: std.windows.HANDLE) !T {
+pub fn getConsoleMode(comptime T: type, handle: std.os.windows.HANDLE) !T {
     var mode: u32 = undefined;
-    if (std.windows.kernel32.GetConsoleMode(handle, &mode) == 0) return switch (std.windows.kernel32.GetLastError()) {
+    if (std.os.windows.kernel32.GetConsoleMode(handle, &mode) == 0) return switch (std.os.windows.kernel32.GetLastError()) {
         .INVALID_HANDLE => error.InvalidHandle,
-        else => |e| std.windows.unexpectedError(e),
+        else => |e| std.os.windows.unexpectedError(e),
     };
     return @bitCast(mode);
 }
 
-pub fn setConsoleMode(handle: std.windows.HANDLE, mode: anytype) !void {
-    if (std.windows.kernel32.SetConsoleMode(handle, @bitCast(mode)) == 0) return switch (std.windows.kernel32.GetLastError()) {
+pub fn setConsoleMode(handle: std.os.windows.HANDLE, mode: anytype) !void {
+    if (std.os.windows.kernel32.SetConsoleMode(handle, @bitCast(mode)) == 0) return switch (std.os.windows.kernel32.GetLastError()) {
         .INVALID_HANDLE => error.InvalidHandle,
-        else => |e| std.windows.unexpectedError(e),
+        else => |e| std.os.windows.unexpectedError(e),
     };
 }
 
-pub fn writer(self: *@This()) *std.Io.Writer {
-    return &self.tty_writer.interface;
+pub fn writer(this: *@This()) *std.Io.Writer {
+    return &this.tty_writer.interface;
 }
 
-pub fn read(self: *const @This(), buf: []u8) !usize {
-    return std.posix.read(self.fd, buf);
+pub fn read(this: *const @This(), buf: []u8) !usize {
+    return std.posix.read(this.fd, buf);
 }
 
-pub fn nextEvent(self: *@This(), parser: *vaxis.Parser, paste_allocator: ?std.mem.Allocator) !vaxis.Event {
+pub fn nextEvent(this: *@This(), parser: *vaxis.Parser, paste_allocator: ?std.mem.Allocator) !vaxis.Event {
     // We use a loop so we can ignore certain events
     var state: EventState = .{};
     while (true) {
         var event_count: u32 = 0;
         var input_record: INPUT_RECORD = undefined;
-        if (ReadConsoleInputW(self.stdin, &input_record, 1, &event_count) == 0)
-            return std.windows.unexpectedError(std.windows.kernel32.GetLastError());
+        if (ReadConsoleInputW(this.stdin, &input_record, 1, &event_count) == 0)
+            return std.os.windows.unexpectedError(std.os.windows.kernel32.GetLastError());
 
-        if (try self.eventFromRecord(&input_record, &state, parser, paste_allocator)) |ev| {
+        if (try this.eventFromRecord(&input_record, &state, parser, paste_allocator)) |ev| {
             return ev;
         }
     }
@@ -142,7 +145,7 @@ pub const EventState = struct {
     utf16_half: bool = false,
 };
 
-pub fn eventFromRecord(self: *@This(), record: *const INPUT_RECORD, state: *EventState, parser: *vaxis.Parser, paste_allocator: ?std.mem.Allocator) !?vaxis.Event {
+pub fn eventFromRecord(this: *@This(), record: *const INPUT_RECORD, state: *EventState, parser: *vaxis.Parser, paste_allocator: ?std.mem.Allocator) !?vaxis.Event {
     switch (record.EventType) {
         0x0001 => { // Key event
             const event = record.Event.KeyEvent;
@@ -151,13 +154,13 @@ pub fn eventFromRecord(self: *@This(), record: *const INPUT_RECORD, state: *Even
                 state.utf16_half = false;
                 state.utf16_buf[1] = event.uChar.UnicodeChar;
                 const codepoint: u21 = std.unicode.utf16DecodeSurrogatePair(&state.utf16_buf) catch break :half;
-                const n = std.unicode.utf8Encode(codepoint, &self.buf) catch return null;
+                const n = std.unicode.utf8Encode(codepoint, &this.buf) catch return null;
 
                 const key: vaxis.Key = .{
                     .codepoint = codepoint,
                     .base_layout_codepoint = codepoint,
                     .mods = translateMods(event.dwControlKeyState),
-                    .text = self.buf[0..n],
+                    .text = this.buf[0..n],
                 };
 
                 switch (event.bKeyDown) {
@@ -294,8 +297,8 @@ pub fn eventFromRecord(self: *@This(), record: *const INPUT_RECORD, state: *Even
                 0x00...0x1F => {},
                 else => |cp| {
                     codepoint = cp;
-                    const n = try std.unicode.utf8Encode(codepoint, &self.buf);
-                    text = self.buf[0..n];
+                    const n = try std.unicode.utf8Encode(codepoint, &this.buf);
+                    text = this.buf[0..n];
                 },
             }
 
@@ -327,8 +330,8 @@ pub fn eventFromRecord(self: *@This(), record: *const INPUT_RECORD, state: *Even
 
             const buttons: u16 = @truncate(event.dwButtonState);
             // save the current state when we are done
-            defer self.last_mouse_button_press = buttons;
-            const button_xor = self.last_mouse_button_press ^ buttons;
+            defer this.last_mouse_button_press = buttons;
+            const button_xor = this.last_mouse_button_press ^ buttons;
 
             var event_type: vaxis.Mouse.Type = .press;
             const btn: vaxis.Mouse.Button = switch (button_xor) {
@@ -402,9 +405,9 @@ pub fn eventFromRecord(self: *@This(), record: *const INPUT_RECORD, state: *Even
         0x0004 => { // Screen resize events
             // NOTE: Even though the event comes with a size, it may not be accurate. We ask for
             // the size directly when we get this event
-            var console_info: vaxis.windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
-            if (vaxis.windows.kernel32.GetConsoleScreenBufferInfo(self.stdout, &console_info) == 0) {
-                return vaxis.windows.unexpectedError(vaxis.windows.kernel32.GetLastError());
+            var console_info: std.os.windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
+            if (std.os.windows.kernel32.GetConsoleScreenBufferInfo(this.stdout, &console_info) == 0) {
+                return std.os.windows.unexpectedError(std.os.windows.kernel32.GetLastError());
             }
             const window_rect = console_info.srWindow;
             const width = window_rect.Right - window_rect.Left + 1;
@@ -454,39 +457,39 @@ fn translateMods(mods: u32) vaxis.Key.Modifiers {
 //
 // Events
 const union_unnamed_248 = extern union {
-    UnicodeChar: std.windows.WCHAR,
-    AsciiChar: std.windows.CHAR,
+    UnicodeChar: std.os.windows.WCHAR,
+    AsciiChar: std.os.windows.CHAR,
 };
 pub const KEY_EVENT_RECORD = extern struct {
-    bKeyDown: std.windows.BOOL,
-    wRepeatCount: std.windows.WORD,
-    wVirtualKeyCode: std.windows.WORD,
-    wVirtualScanCode: std.windows.WORD,
+    bKeyDown: std.os.windows.BOOL,
+    wRepeatCount: std.os.windows.WORD,
+    wVirtualKeyCode: std.os.windows.WORD,
+    wVirtualScanCode: std.os.windows.WORD,
     uChar: union_unnamed_248,
-    dwControlKeyState: std.windows.DWORD,
+    dwControlKeyState: std.os.windows.DWORD,
 };
 pub const PKEY_EVENT_RECORD = *KEY_EVENT_RECORD;
 
 pub const MOUSE_EVENT_RECORD = extern struct {
-    dwMousePosition: std.windows.COORD,
-    dwButtonState: std.windows.DWORD,
-    dwControlKeyState: std.windows.DWORD,
-    dwEventFlags: std.windows.DWORD,
+    dwMousePosition: std.os.windows.COORD,
+    dwButtonState: std.os.windows.DWORD,
+    dwControlKeyState: std.os.windows.DWORD,
+    dwEventFlags: std.os.windows.DWORD,
 };
 pub const PMOUSE_EVENT_RECORD = *MOUSE_EVENT_RECORD;
 
 pub const WINDOW_BUFFER_SIZE_RECORD = extern struct {
-    dwSize: std.windows.COORD,
+    dwSize: std.os.windows.COORD,
 };
 pub const PWINDOW_BUFFER_SIZE_RECORD = *WINDOW_BUFFER_SIZE_RECORD;
 
 pub const MENU_EVENT_RECORD = extern struct {
-    dwCommandId: std.windows.UINT,
+    dwCommandId: std.os.windows.UINT,
 };
 pub const PMENU_EVENT_RECORD = *MENU_EVENT_RECORD;
 
 pub const FOCUS_EVENT_RECORD = extern struct {
-    bSetFocus: std.windows.BOOL,
+    bSetFocus: std.os.windows.BOOL,
 };
 pub const PFOCUS_EVENT_RECORD = *FOCUS_EVENT_RECORD;
 
@@ -498,14 +501,14 @@ const union_unnamed_249 = extern union {
     FocusEvent: FOCUS_EVENT_RECORD,
 };
 pub const INPUT_RECORD = extern struct {
-    EventType: std.windows.WORD,
+    EventType: std.os.windows.WORD,
     Event: union_unnamed_249,
 };
 pub const PINPUT_RECORD = *INPUT_RECORD;
 
 pub extern "kernel32" fn ReadConsoleInputW(
-    hConsoleInput: std.windows.HANDLE,
+    hConsoleInput: std.os.windows.HANDLE,
     lpBuffer: PINPUT_RECORD,
-    nLength: std.windows.DWORD,
-    lpNumberOfEventsRead: *std.windows.DWORD,
-) callconv(.winapi) std.windows.BOOL;
+    nLength: std.os.windows.DWORD,
+    lpNumberOfEventsRead: *std.os.windows.DWORD,
+) callconv(.winapi) std.os.windows.BOOL;

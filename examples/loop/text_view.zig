@@ -41,7 +41,8 @@ pub fn main() !void {
 
     // tty
     var buffer: [1024]u8 = undefined;
-    var tty = try vaxis.tty.PosixTty.init(&buffer);
+    // var tty = try vaxis.tty.PosixTty.init(&buffer);
+    var tty = try vaxis.tty.Tty.init(&buffer);
     defer tty.deinit();
     try tty.makeRaw();
 

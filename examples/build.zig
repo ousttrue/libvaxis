@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const LoopExample = enum { cli, image, main, table, text_input, text_view, vaxis, view, vt };
+const LoopExample = enum { cli, image, main, table, text_input, text_view, vaxis, view, vt, tree };
 const VxfwExample = enum { counter, fuzzy, scroll, split_view, list_view };
 
 pub fn build(b: *std.Build) void {

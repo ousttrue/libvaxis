@@ -512,3 +512,16 @@ pub extern "kernel32" fn ReadConsoleInputW(
     nLength: std.os.windows.DWORD,
     lpNumberOfEventsRead: *std.os.windows.DWORD,
 ) callconv(.winapi) std.os.windows.BOOL;
+
+pub fn getWinsize(this: @This()) !vaxis.Winsize {
+    var csbi: std.os.windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
+    if (std.os.windows.kernel32.GetConsoleScreenBufferInfo(this.stdout, &csbi) == 0) {
+        return std.os.windows.unexpectedError(std.os.windows.kernel32.GetLastError());
+    }
+    return vaxis.Winsize{
+        .cols = @intCast(csbi.srWindow.Right - csbi.srWindow.Left + 1),
+        .rows = @intCast(csbi.srWindow.Bottom - csbi.srWindow.Top + 1),
+        .x_pixel = 0,
+        .y_pixel = 0,
+    };
+}
